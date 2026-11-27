@@ -1,0 +1,533 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width, initial-scale=1.0">
+
+<title>JUN AI Security Box</title>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    background: #0b1220;
+    color: #e2e8f0;
+    font-family: system-ui, sans-serif;
+    max-width: 1100px;
+    margin: auto;
+    padding: 30px;
+}
+
+h1 {
+    color: #38bdf8;
+    letter-spacing: 2px;
+}
+
+.subtitle {
+    color: #94a3b8;
+}
+
+.stats {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fit, minmax(140px, 1fr));
+    gap: 15px;
+    margin: 30px 0;
+}
+
+.card {
+    background: #172235;
+    padding: 20px;
+    border-radius: 12px;
+}
+
+.label {
+    color: #94a3b8;
+    font-size: 12px;
+}
+
+.number {
+    font-size: 32px;
+    font-weight: bold;
+    margin-top: 10px;
+}
+
+.completed { color: #4ade80; }
+.pending { color: #fbbf24; }
+.processing { color: #38bdf8; }
+.failed { color: #f87171; }
+
+.event {
+    background: #172235;
+    padding: 20px;
+    margin-bottom: 12px;
+    border-radius: 10px;
+    border-left: 3px solid #f87171;
+}
+
+.meta {
+    color: #94a3b8;
+    font-size: 13px;
+    margin: 10px 0;
+}
+
+.analysis {
+    background: #0b1220;
+    padding: 15px;
+    border-radius: 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.7;
+}
+
+summary {
+    cursor: pointer;
+    color: #38bdf8;
+}
+
+
+.heartbeat-panel {
+    margin: 20px 0;
+    color: #f87171;
+}
+
+.heartbeat-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    letter-spacing: 1px;
+}
+
+.heartbeat-svg {
+    display: block;
+    width: 100%;
+    height: 120px;
+    margin: 15px 0;
+}
+
+.heartbeat-footer {
+    font-size: 11px;
+    color: #94a3b8;
+}
+
+.heartbeat-online {
+    color: #4ade80;
+}
+
+.heartbeat-online #heartbeat-wave {
+    stroke-dasharray: 1200;
+    stroke-dashoffset: 1200;
+    animation: heartbeat-scan 5s linear infinite;
+    filter: drop-shadow(0 0 4px #4ade80);
+}
+
+@keyframes heartbeat-scan {
+    from {
+        stroke-dashoffset: 1200;
+    }
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+</style>
+</head>
+
+<body>
+
+<h1>JUN AI SECURITY BOX</h1>
+
+<p class="subtitle">
+    Network Intelligence System
+</p>
+
+<p id="connection">Connecting...</p>
+
+<h2>Live Network Monitor</h2>
+
+
+<div class="card heartbeat-panel">
+
+    <div class="heartbeat-header">
+        <span>SYSTEM HEARTBEAT</span>
+        <span id="heartbeat-status">WAITING</span>
+    </div>
+
+    <svg viewBox="0 0 600 100"
+         class="heartbeat-svg">
+
+        <defs>
+            <pattern id="heartbeat-grid"
+                     width="20" height="20"
+                     patternUnits="userSpaceOnUse">
+
+                <path d="M 20 0 L 0 0 0 20"
+                      fill="none"
+                      stroke="#243247"
+                      stroke-width="0.7"/>
+
+            </pattern>
+        </defs>
+
+        <rect width="600" height="100"
+              fill="url(#heartbeat-grid)"/>
+
+        <path id="heartbeat-wave"
+              d="M0 50 H600"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"/>
+
+    </svg>
+
+    <div class="heartbeat-footer">
+        HEARTBEAT INTERVAL: 5s
+    </div>
+
+</div>
+
+
+<div class="stats" id="monitor"></div>
+
+<h2>Observed Devices</h2>
+
+<div id="devices"></div>
+
+<div class="stats" id="stats"></div>
+
+<h2>Security Events</h2>
+
+<div id="events"></div>
+
+<script>
+
+function element(tag, text, className) {
+
+    const node = document.createElement(tag);
+
+    node.textContent = text;
+
+    if (className) {
+        node.className = className;
+    }
+
+    return node;
+}
+
+
+async function loadDashboard() {
+
+    try {
+
+        const [statsResponse, eventsResponse] =
+            await Promise.all([
+                fetch("/stats"),
+                fetch("/events")
+            ]);
+
+        if (!statsResponse.ok || !eventsResponse.ok) {
+            throw new Error("API request failed");
+        }
+
+        const stats = await statsResponse.json();
+        const events = await eventsResponse.json();
+
+        renderStats(stats);
+        renderEvents(events);
+
+        document.getElementById(
+            "connection"
+        ).textContent =
+            "API Connected | " +
+            new Date().toLocaleTimeString();
+
+    } catch (error) {
+
+        document.getElementById(
+            "connection"
+        ).textContent = "API Connection Error";
+
+        console.error(error);
+    }
+}
+
+
+function renderStats(stats) {
+
+    const container =
+        document.getElementById("stats");
+
+    container.replaceChildren();
+
+    const keys = [
+        "total",
+        "completed",
+        "pending",
+        "processing",
+        "failed"
+    ];
+
+    for (const key of keys) {
+
+        const card = element("div", "", "card");
+
+        card.append(
+            element("div", key.toUpperCase(), "label"),
+            element(
+                "div",
+                stats[key] ?? 0,
+                "number " + key
+            )
+        );
+
+        container.append(card);
+    }
+}
+
+
+function renderEvents(events) {
+
+    const container =
+        document.getElementById("events");
+
+    const opened = new Set(
+        Array.from(
+            container.querySelectorAll("details[open]")
+        ).map(node => node.dataset.id)
+    );
+
+    container.replaceChildren();
+
+    for (const event of events) {
+
+        const card = element("div", "", "event");
+
+        let data = {};
+
+        try {
+            data = JSON.parse(event.event_data);
+        } catch {}
+
+        card.append(
+            element(
+                "strong",
+                "#" + event.id + " | " + event.event_type
+            ),
+            element(
+                "div",
+                event.timestamp +
+                " | Severity: " + event.severity +
+                (data.simulated ? " | SIMULATION" : ""),
+                "meta"
+            ),
+            element(
+                "p",
+                event.status.toUpperCase(),
+                event.status
+            )
+        );
+
+        const details = document.createElement("details");
+
+        details.dataset.id = String(event.id);
+
+        details.open = opened.has(String(event.id));
+
+        details.append(
+            element("summary", "AI Analysis"),
+            element(
+                "div",
+                event.analysis || "Waiting for analysis...",
+                "analysis"
+            )
+        );
+
+        card.append(details);
+
+        container.append(card);
+    }
+}
+
+
+async function refreshLoop() {
+
+    await loadDashboard();
+
+    setTimeout(refreshLoop, 5000);
+}
+
+refreshLoop();
+
+
+async function loadNetworkMonitor() {
+
+    const monitor = document.getElementById("monitor");
+    const devices = document.getElementById("devices");
+
+    try {
+
+        const [monitorResponse, devicesResponse] =
+            await Promise.all([
+                fetch("/monitor"),
+                fetch("/devices")
+            ]);
+
+        if (!monitorResponse.ok || !devicesResponse.ok) {
+            throw new Error("API request failed");
+        }
+
+        const state = await monitorResponse.json();
+        renderHeartbeat(state);
+        const observed = await devicesResponse.json();
+
+        monitor.replaceChildren();
+
+        const online = state.status === "online";
+
+        const items = [
+            [
+                "MONITOR",
+                state.status.toUpperCase(),
+                online ? "completed" : "failed"
+            ],
+            [
+                "GATEWAY",
+                online
+                    ? (state.gateway_status || "unknown").toUpperCase()
+                    : "UNKNOWN",
+                online && state.gateway_status === "normal"
+                    ? "completed"
+                    : "pending"
+            ],
+            [
+                "OBSERVED DEVICES",
+                online ? state.device_count : "-",
+                ""
+            ],
+            [
+                "HEARTBEAT AGE",
+                state.age_seconds == null
+                    ? "-"
+                    : state.age_seconds + "s",
+                ""
+            ]
+        ];
+
+        for (const [label, value, color] of items) {
+
+            const card = element("div", "", "card");
+
+            card.append(
+                element("div", label, "label"),
+                element("div", value, "number " + color)
+            );
+
+            monitor.append(card);
+        }
+
+        devices.replaceChildren();
+
+        if (!online) {
+            devices.append(
+                element("p", "Monitor unavailable", "meta")
+            );
+            return;
+        }
+
+        if (state.device_count === 0) {
+            devices.append(
+                element("p", "No devices observed", "meta")
+            );
+            return;
+        }
+
+        for (const device of observed) {
+
+            const card = element("div", "", "card");
+
+            card.style.marginBottom = "10px";
+
+            card.append(
+                element("strong", device.ip),
+                element("div", "MAC: " + device.mac, "meta"),
+                element("div", "Interface: " + device.interface, "meta"),
+                element("div", "Observed: " + device.timestamp, "meta")
+            );
+
+            devices.append(card);
+        }
+
+    } catch (error) {
+        renderHeartbeat({status: "unknown"});
+
+        monitor.replaceChildren(
+            element("p", "Monitor API Error", "failed")
+        );
+
+        devices.replaceChildren();
+
+        console.error(error);
+    }
+}
+
+async function networkRefreshLoop() {
+
+    await loadNetworkMonitor();
+
+    setTimeout(networkRefreshLoop, 5000);
+}
+
+networkRefreshLoop();
+
+
+function renderHeartbeat(state) {
+
+    const panel =
+        document.querySelector(".heartbeat-panel");
+
+    const wave =
+        document.getElementById("heartbeat-wave");
+
+    const status =
+        document.getElementById("heartbeat-status");
+
+    const online = state.status === "online";
+
+    panel.classList.toggle(
+        "heartbeat-online",
+        online
+    );
+
+    status.textContent =
+        state.status.toUpperCase();
+
+    if (online) {
+
+        wave.setAttribute(
+            "d",
+            "M0 50 H70 L80 40 L90 60 " +
+            "L100 10 L110 90 L120 50 " +
+            "H270 L280 40 L290 60 " +
+            "L300 10 L310 90 L320 50 " +
+            "H470 L480 40 L490 60 " +
+            "L500 10 L510 90 L520 50 H600"
+        );
+
+    } else {
+
+        wave.setAttribute("d", "M0 50 H600");
+
+    }
+}
+
+
+</script>
+
+</body>
+</html>
+

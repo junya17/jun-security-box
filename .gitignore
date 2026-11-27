@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Cryptographic keys
+*.pem
+*.key
+*.sig
+
+# Network information
+baseline.json
+baseline.sha256
+known_devices.json
+
+# Database
+*.db
+*.db-*
+
+# Secrets
+.env
+.env.*
+
+# Backups
+*.bak
+*.bak.*
+*.tar.gz
+
+# macOS
+.DS_Store
+
+# Logs
+*.log
+trusted_key.sha256
