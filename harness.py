@@ -1,12 +1,13 @@
-
 import hashlib
 import hmac
 import json
 import time
 
+from verify_devices import load_trusted_devices
+from device_detector import detect_unknown_devices
+from multi_dedup import MultiEventDeduplicator
 from heartbeat import update_heartbeat
 from worker import start_worker, submit_event
-from dedup import EventDeduplicator
 from pathlib import Path
 from datetime import datetime
 
@@ -57,22 +58,112 @@ def load_trusted_baseline():
 
 
 
+
+def scan_once(baseline, known_macs, dedup):
+
+    now = datetime.now().strftime("%H:%M:%S")
+
+    print(f"\n[{now}] Checking network...")
+
+    devices = scan_network()
+
+    save_devices(devices)
+
+    events = []
+
+    # Gateway detection
+
+    gateway_event = detect_anomaly(
+        devices, baseline
+    )
+
+    if gateway_event is None:
+
+        gateway_status = "normal"
+
+    elif gateway_event["type"] == "gateway_mac_changed":
+
+        gateway_status = "alert"
+        events.append(gateway_event)
+
+    else:
+
+        gateway_status = "unknown"
+        events.append(gateway_event)
+
+    # Unknown device detection
+
+    unknown_events = detect_unknown_devices(
+        devices,
+        known_macs
+    )
+
+    events.extend(unknown_events)
+
+    print(
+        "[DEVICES] Unknown:",
+        len(unknown_events)
+    )
+
+    # Heartbeat
+
+    update_heartbeat(
+        len(devices),
+        gateway_status
+    )
+
+    # Event deduplication
+
+    previous_active = dedup.active.copy()
+
+    new_events = dedup.process(events)
+
+    try:
+
+        for event in new_events:
+
+            print("[NEW EVENT]", event["type"])
+
+            submit_event(event)
+
+    except Exception:
+
+        dedup.active = previous_active
+
+        raise
+
+    print(
+        "[EVENTS] Active:", len(events),
+        "| New:", len(new_events)
+    )
+
+
+
 def main():
 
     print("[HARNESS] Security checks started")
 
     try:
+
         baseline = load_trusted_baseline()
 
+        known_macs = load_trusted_devices()
+
+        print("[TRUST] Known devices verified")
+
+        print("[TRUST] Registered devices:", len(known_macs))
+
     except Exception as error:
+
         print("[SECURITY] Verification failed")
         print("[HARNESS] Startup denied")
         print(type(error).__name__, error)
+
         raise SystemExit(1)
 
     print("[HARNESS] Startup authorized")
 
-    dedup = EventDeduplicator()
+    dedup = MultiEventDeduplicator()
 
     start_worker()
 
@@ -80,52 +171,17 @@ def main():
     print(f"[MONITOR] Interval: {INTERVAL}s")
 
     while True:
-
-        now = datetime.now().strftime("%H:%M:%S")
-
-        print(f"\n[{now}] Checking network...")
-
-        devices = scan_network()
-
-        save_devices(devices)
-
-        event = detect_anomaly(devices, baseline)
-
-        if event is None:
-            gateway_status = "normal"
-
-        elif event["type"] == "gateway_mac_changed":
-            gateway_status = "alert"
-
-        else:
-            gateway_status = "unknown"
-
-        update_heartbeat(
-            len(devices),
-            gateway_status
-        )
-
-        if event is None:
-
-            dedup.clear()
-
-        elif dedup.is_new(event):
-
-            submit_event(event)
-
-            dedup.mark_seen(event)
-
-        else:
-
-            print("[SKIP] Duplicate event")
-
+        scan_once(baseline, known_macs, dedup)
         time.sleep(INTERVAL)
+
 
 if __name__ == "__main__":
 
     try:
+
         main()
 
     except KeyboardInterrupt:
+
         print("\n[HARNESS] Stopped")
 
