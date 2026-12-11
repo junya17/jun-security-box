@@ -7,7 +7,7 @@ from verify_devices import load_trusted_devices
 from device_detector import detect_unknown_devices
 from multi_dedup import MultiEventDeduplicator
 from heartbeat import update_heartbeat
-from worker import start_worker, submit_event
+from worker import start_worker, stop_worker, submit_event
 from pathlib import Path
 from datetime import datetime
 
@@ -174,9 +174,19 @@ def main():
     print("[MONITOR] Started")
     print(f"[MONITOR] Interval: {INTERVAL}s")
 
-    while True:
-        scan_once(baseline, known_macs, dedup)
-        time.sleep(INTERVAL)
+    try:
+        while True:
+            scan_once(baseline, known_macs, dedup)
+            time.sleep(INTERVAL)
+
+    finally:
+        print("[HARNESS] Stopping worker...")
+
+        if stop_worker(timeout=130):
+            print("[HARNESS] Worker stopped safely")
+        else:
+            print("[WARNING] Worker shutdown timed out")
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":
