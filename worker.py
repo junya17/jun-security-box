@@ -1,6 +1,5 @@
-
-import queue
 import threading
+import sqlite3
 
 from analyst import analyze_event
 
@@ -8,81 +7,133 @@ from events import (
     init_events,
     save_event,
     update_event,
-    recover_events
+    claim_next_event,
+    reset_interrupted_events
 )
 
-event_queue = queue.Queue(maxsize=20)
+POLL_INTERVAL = 1.0
+
+_stop = threading.Event()
+_lock = threading.Lock()
+_thread = None
 
 
 def ai_worker():
+
     print("[WORKER] AI worker started")
 
-    while True:
-        event_id, event = event_queue.get()
+    while not _stop.is_set():
 
         try:
-            update_event(event_id, "processing")
+
+            item = claim_next_event()
+
+            if item is None:
+                _stop.wait(POLL_INTERVAL)
+                continue
+
+            event_id, event = item
 
             print(f"[AI] Analyzing event #{event_id}")
 
-            result = analyze_event(event)
+            try:
 
-            update_event(
-                event_id,
-                "completed",
-                result
-            )
+                result = analyze_event(event)
 
-            print("[AI RESULT]")
-            print(result)
+            except Exception as error:
 
-        except Exception as error:
-            update_event(
-                event_id,
-                "failed",
-                str(error)
-            )
+                update_event(
+                    event_id,
+                    "failed",
+                    str(error)
+                )
 
-            print("[AI ERROR]", error)
+                print("[AI ERROR]", error)
 
-        finally:
-            event_queue.task_done()
+            else:
+
+                update_event(
+                    event_id,
+                    "completed",
+                    result
+                )
+
+                print("[AI RESULT]")
+                print(result)
+
+        except sqlite3.Error as error:
+
+            print("[DATABASE ERROR]", error)
+
+            _stop.wait(POLL_INTERVAL)
+
+    print("[WORKER] AI worker stopped")
 
 
 def start_worker():
-    init_events()
 
-    recovered = recover_events()
+    global _thread
 
-    for event_id, event in recovered:
-        event_queue.put_nowait((event_id, event))
+    with _lock:
 
-        print(f"[RECOVERY] Event #{event_id} restored")
+        if _thread is not None and _thread.is_alive():
+            return _thread
 
-    print(f"[RECOVERY] {len(recovered)} events recovered")
+        init_events()
 
-    thread = threading.Thread(
-        target=ai_worker,
-        daemon=True
-    )
+        recovered = reset_interrupted_events()
 
-    thread.start()
-    return thread
+        print(f"[RECOVERY] {recovered} events recovered")
+
+        _stop.clear()
+
+        _thread = threading.Thread(
+            target=ai_worker,
+            daemon=True
+        )
+
+        _thread.start()
+
+        return _thread
 
 
-def submit_event(event):
-    event_id = save_event(event)
+def stop_worker(timeout=130):
 
-    try:
-        event_queue.put_nowait((event_id, event))
+    with _lock:
 
-        print(f"[QUEUE] Event #{event_id} submitted")
+        _stop.set()
+
+        if _thread is not None:
+
+            _thread.join(timeout)
+
+            return not _thread.is_alive()
 
         return True
 
-    except queue.Full:
-        print("[WARNING] Queue full")
-        print(f"[DATABASE] Event #{event_id} pending")
 
-        return False
+def submit_event(event):
 
+    event_id = save_event(event)
+
+    print(f"[DATABASE] Event #{event_id} pending")
+
+    return True
+
+
+def wait_for_idle(timeout=300):
+
+    import time
+    from events import count_unfinished_events
+
+    deadline = time.monotonic() + timeout
+
+    while True:
+
+        if count_unfinished_events() == 0:
+            return True
+
+        if time.monotonic() >= deadline:
+            return False
+
+        time.sleep(0.1)

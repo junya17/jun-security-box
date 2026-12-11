@@ -1,72 +1,120 @@
+import tempfile
+import sqlite3
+from pathlib import Path
+from unittest.mock import patch
 
-import time
+import events
+import worker
 
-from harness import load_trusted_baseline
 from detector import detect_anomaly
-from dedup import EventDeduplicator
-from worker import (
-    start_worker,
-    submit_event,
-    event_queue
-)
+from multi_dedup import MultiEventDeduplicator
 
 
-baseline = load_trusted_baseline()
+def main():
 
-dedup = EventDeduplicator()
+    baseline = {
+        "gateway": {
+            "ip": "192.168.1.1",
+            "mac": "02:00:00:00:00:01",
+            "interface": "en0"
+        }
+    }
 
-start_worker()
+    normal = baseline["gateway"].copy()
 
-normal_device = baseline["gateway"].copy()
+    abnormal = normal.copy()
+    abnormal["mac"] = "02:00:00:00:00:99"
 
-abnormal_device = normal_device.copy()
+    scenarios = [
+        normal,
+        abnormal,
+        abnormal,
+        abnormal,
+        normal,
+        abnormal
+    ]
 
-abnormal_device["mac"] = "02:00:00:00:00:99"
+    expected = [0, 1, 0, 0, 0, 1]
+
+    dedup = MultiEventDeduplicator()
+
+    with tempfile.TemporaryDirectory() as tmp:
+
+        db = str(Path(tmp) / "test.db")
+
+        with patch.object(events, "DB_PATH", db), \
+             patch.object(
+                 worker,
+                 "analyze_event",
+                 return_value="Mock AI analysis"
+             ) as mock_ai:
+
+            worker.start_worker()
+
+            try:
+
+                for i, device in enumerate(scenarios):
+
+                    event = detect_anomaly(
+                        [device],
+                        baseline
+                    )
+
+                    active = []
+
+                    if event is not None:
+                        event["simulated"] = True
+                        active.append(event)
+
+                    new_events = dedup.process(active)
+
+                    assert len(new_events) == expected[i]
+
+                    for event in new_events:
+                        assert worker.submit_event(event)
+
+                    print(
+                        f"[PASS] Scan {i + 1}: "
+                        f"{len(new_events)} new events"
+                    )
+
+                assert worker.wait_for_idle(timeout=15)
+
+                with sqlite3.connect(db) as conn:
+
+                    rows = conn.execute("""
+                        SELECT event_type, status, analysis
+                        FROM security_events
+                        ORDER BY id
+                    """).fetchall()
+
+                assert rows == [
+                    (
+                        "gateway_mac_changed",
+                        "completed",
+                        "Mock AI analysis"
+                    ),
+                    (
+                        "gateway_mac_changed",
+                        "completed",
+                        "Mock AI analysis"
+                    )
+                ]
+
+                assert mock_ai.call_count == 2
+
+                print("[PASS] Anomaly detection")
+                print("[PASS] Duplicate suppression")
+                print("[PASS] Anomaly reappearance")
+                print("[PASS] Exactly 2 events stored")
+                print("[PASS] Exactly 2 AI analyses")
+
+            finally:
+
+                assert worker.stop_worker(timeout=5)
+
+            print("[PASS] Full integration verified")
 
 
-scenarios = [
-    normal_device,
-    abnormal_device,
-    abnormal_device,
-    abnormal_device,
-    normal_device,
-    abnormal_device
-]
-
-
-for i, device in enumerate(scenarios):
-
-    print(f"\n[SCAN {i + 1}]")
-
-    event = detect_anomaly(
-        [device],
-        baseline
-    )
-
-    if event is None:
-
-        dedup.clear()
-
-    else:
-
-        event["simulated"] = True
-
-        if dedup.is_new(event):
-
-            submit_event(event)
-
-            dedup.mark_seen(event)
-
-        else:
-
-            print("[SKIP] Duplicate event")
-
-    time.sleep(2)
-
-
-print("\n[TEST] Waiting for AI worker...")
-
-event_queue.join()
-
-print("[TEST] Integration completed")
-
+if __name__ == "__main__":
+    main()

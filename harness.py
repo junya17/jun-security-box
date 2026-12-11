@@ -21,20 +21,24 @@ from database import save_devices
 from detector import detect_anomaly
 
 
-TRUSTED_KEY_HASH = Path(__file__).with_name("trusted_key.sha256").read_text().strip()
+BASE_DIR = Path(__file__).resolve().parent
 
 INTERVAL = 5
 
 
 def load_trusted_baseline():
-    key_data = Path("public.pem").read_bytes()
+    trusted_key_hash = (
+        BASE_DIR / "trusted_key.sha256"
+    ).read_text().strip()
+
+    key_data = (BASE_DIR / "public.pem").read_bytes()
 
     current_hash = hashlib.sha256(
         key_data
     ).hexdigest()
 
     if not hmac.compare_digest(
-        current_hash, TRUSTED_KEY_HASH
+        current_hash, trusted_key_hash
     ):
         raise ValueError("Public key integrity violation")
 
@@ -47,8 +51,8 @@ def load_trusted_baseline():
     if not isinstance(public_key, Ed25519PublicKey):
         raise ValueError("Unexpected key type")
 
-    data = Path("baseline.json").read_bytes()
-    signature = Path("baseline.sig").read_bytes()
+    data = (BASE_DIR / "baseline.json").read_bytes()
+    signature = (BASE_DIR / "baseline.sig").read_bytes()
 
     public_key.verify(signature, data)
 
