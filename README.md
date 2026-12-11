@@ -1,6 +1,6 @@
 # JUN AI Security Box
 
-**Local AI-assisted network security monitoring — v0.1.0 prototype**
+**Local AI-assisted network security monitoring — v0.2.0 prototype**
 
 A lightweight defensive security project combining rule-based ARP anomaly detection, cryptographic integrity verification, durable SQLite event processing, local LLM analysis and a web dashboard.
 
