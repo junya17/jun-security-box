@@ -1,184 +1,150 @@
 # JUN AI Security Box
 
-**AI-powered network security monitoring system**
+**Local AI-assisted network security monitoring — v0.1.0 prototype**
 
-Version: 0.1.0 — Prototype
-
-JUN AI Security Box is a lightweight network security monitoring system that combines deterministic anomaly detection, cryptographic integrity verification, local AI analysis, and a real-time web dashboard.
-
-The project explores how operating systems, networking, cryptography, databases, and artificial intelligence can work together to build a defensive security system.
+A lightweight defensive security project combining rule-based ARP anomaly detection, cryptographic integrity verification, durable SQLite event processing, local LLM analysis and a web dashboard.
 
 ## Features
 
-- ARP cache monitoring
-- Gateway MAC address change detection
-- SHA-256 public key pinning
-- Ed25519 baseline signature verification
+- Gateway MAC change and missing gateway detection
+- Unknown device detection against a signed MAC registry
+- SHA-256 public key fingerprint verification and Ed25519 signatures
 - Fail-closed startup verification
-- Local LLM-powered security analysis
-- Asynchronous AI processing
-- Persistent security event storage
-- Basic crash recovery
-- Event deduplication
-- Real-time web dashboard
-- Heartbeat monitoring and visualization
+- Multi-event deduplication
+- Durable SQLite event queue with transactional claims and restart recovery
+- Local AI analysis using Ollama / Qwen 2.5 3B
+- Worker shutdown handling and failure status tracking
+- FastAPI dashboard, device observations and heartbeat monitoring
 
-## System Architecture
+## Architecture
 
 ```mermaid
 flowchart TD
-    A[OS Kernel / ARP Cache] --> B[Network Scanner]
-    B --> C[Security Harness]
-    T[Signed Baseline] --> C
-    C --> D[Anomaly Detector]
-    D --> E[Event Deduplication]
-    E --> F[Event Queue]
-    F --> G[AI Worker]
-    G --> H[Ollama / Local LLM]
-    H --> G
-    G --> I[(SQLite)]
-    B --> I
-    C --> J[Heartbeat]
-    J --> I
-    I --> K[FastAPI]
-    K --> L[Web Dashboard]
+    A[OS ARP cache] --> B[Network scanner]
+    T[Signed baseline and device registry] --> C[Security harness]
+    B --> C
+    C --> D[Rule-based detection and deduplication]
+    D --> E[(SQLite durable event queue)]
+    E --> F[AI worker]
+    F --> G[Ollama local LLM]
+    G --> F
+    F --> E
+    B --> H[(Observations and heartbeat)]
+    C --> H
+    E --> I[FastAPI]
+    H --> I
+    I --> J[Web dashboard]
 ```
 
-## Security Design
+The database tracks pending, processing, completed and failed events. Interrupted processing is reset to pending on startup. AI output is advisory: it does not authorize devices, change trust files or block traffic.
 
-The system separates deterministic security decisions from AI-generated analysis.
+## Requirements and installation
 
-The security harness verifies the pinned public key and the digital signature of the network baseline before authorizing startup.
-
-Security events are detected by rule-based logic. The local language model provides advisory analysis but does not have authority to modify the trusted baseline or automatically block network traffic.
-
-## Technology Stack
-
-| Component | Technology |
-|---|---|
-| Core | Python 3.11 |
-| Networking | ARP, IPv4, MAC addresses |
-| Cryptography | SHA-256, Ed25519 |
-| Database | SQLite |
-| Concurrency | Python threading and queues |
-| Local AI | Ollama, Qwen 2.5 |
-| Backend | FastAPI, Uvicorn |
-| Frontend | HTML, CSS, JavaScript, SVG |
-
-## Project Structure
-
-```text
-jun-security-box/
-├── scanner.py
-├── detector.py
-├── harness.py
-├── database.py
-├── events.py
-├── dedup.py
-├── worker.py
-├── analyst.py
-├── heartbeat.py
-├── dashboard.py
-├── generate_keys.py
-├── sign_baseline.py
-├── verify_baseline.py
-├── integrity.py
-├── static/
-│   └── index.html
-├── requirements.txt
-└── README.md
-```
-
-## Installation
-
-Create a Python virtual environment and install the dependencies.
+Developed and tested on macOS with Python 3.11. The scanner expects macOS-style ARP output; other platforms are not validated.
 
 ```bash
+git clone https://github.com/junya17/jun-security-box.git
+cd jun-security-box
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-Install Ollama and download the local language model.
-
-```bash
 ollama pull qwen2.5:3b
 ```
 
-Before starting the monitoring system, configure a verified network baseline, generate cryptographic keys, sign the baseline, and configure the trusted public key fingerprint.
+Install Ollama separately and run its local service before using AI analysis.
 
-Environment-specific configuration files, cryptographic keys, and monitoring databases are intentionally excluded from this repository.
+### First-time trust setup
 
-## Usage
+Run commands from the repository root. On a trusted network, inspect your gateway and known devices using `route -n get default` and `python scanner.py`. Independently verify their identities before enrolling them. Do not blindly trust the ARP cache.
 
-Start Ollama if it is not already running.
+Create `baseline.json` with the following structure (example values only):
 
-Start the security monitoring system:
+```json
+{"gateway":{"ip":"192.0.2.1","mac":"02:00:00:00:00:01","interface":"en0"}}
+```
+
+Create `known_devices.json` with verified MAC addresses, including the gateway if appropriate:
+
+```json
+{"devices":[{"mac":"02:00:00:00:00:01"}]}
+```
+
+Replace example values with your independently verified local values. For a new installation only:
+
+```bash
+python generate_keys.py
+chmod 600 private.pem
+python -c 'import hashlib; from pathlib import Path; print(hashlib.sha256(Path("public.pem").read_bytes()).hexdigest())' > trusted_key.sha256
+python sign_baseline.py
+python sign_devices.py
+python verify_devices.py
+```
+
+Keep the private key secure and offline when practical. Protect the trusted fingerprint independently from the public key and signed files. Never regenerate the fingerprint merely to bypass a verification failure. Do not commit local keys, trust files, databases or network observations. Restart the monitor after authorized trust changes; the dashboard reloads the registry on each device request.
+
+### Run
 
 ```bash
 python harness.py
 ```
 
-In a separate terminal, start the dashboard:
+In a second terminal, from the same repository root and activated environment:
 
 ```bash
 uvicorn dashboard:app --host 127.0.0.1 --port 8000
 ```
 
-Open the dashboard:
+Open http://127.0.0.1:8000. Stop the monitor with Ctrl+C and allow the active worker to finish.
 
-http://127.0.0.1:8000
-
-## API Endpoints
+## API
 
 | Endpoint | Description |
 |---|---|
-| `/` | Web dashboard |
-| `/events` | Security event history |
-| `/stats` | Event processing statistics |
-| `/monitor` | Monitoring status and heartbeat |
-| `/devices` | Latest observed network devices |
-| `/docs` | Interactive API documentation |
+| / | Dashboard |
+| /events | Recent security events |
+| /stats | Event processing statistics |
+| /monitor | Heartbeat and monitor status |
+| /devices | Latest observations and registry status |
+| /docs | Interactive API documentation |
 
-## Current Limitations
+## Validation
 
-- ARP cache observations do not provide complete network visibility.
-- MAC address changes do not necessarily indicate an attack.
-- AI-generated analysis may contain inaccuracies.
-- The software-based trust anchor requires additional protection.
-- Crash recovery and queue management are limited.
-- The dashboard does not currently provide authentication.
-- Raspberry Pi compatibility has not yet been validated.
-- The system has not undergone a comprehensive security audit.
+Release preparation: 17 of 17 test scripts passed in a temporary directory containing the Python sources, using the developer's installed dependencies and local Ollama service. Tests cover signature tampering, event claims, concurrent claims, simulated interruption recovery, worker failures, deduplication and shutdown control flow.
 
-This project is an experimental defensive security prototype, not a replacement for production-grade security software.
+Run individual scripts such as `python test_baseline_integrity.py`, `python test_concurrent_claim.py` and `python test_shutdown.py`. For the full suite, run each test_*.py script separately in a disposable copy of the Python sources, with Ollama running. Do not use a production database for tests. These results are not an independent audit or a clean-machine compatibility certification.
+
+## Security boundaries and limitations
+
+- ARP observations are incomplete; MAC addresses can be spoofed and do not authenticate devices. Alerts are not proof of attacks.
+- Use one monitor process per database. Concurrent process startup can reset another worker's processing events.
+- Recovery is at-least-once, not exactly-once. Database write failures can leave events processing until restart; partial batch failures may cause duplicates.
+- Failed AI analyses are not automatically retried. LLM output can be inaccurate or influenced by untrusted data.
+- Shutdown tests simulate control flow; actual power loss, SIGTERM and repeated interruption are not fully validated.
+- The trust anchor is software-based; signatures do not protect against an attacker who can replace the anchor and keys.
+- The dashboard has no authentication. Keep it on localhost; do not expose it to untrusted networks.
+- This prototype has not undergone a comprehensive security audit. It is not a production IDS or a replacement for established security controls.
 
 ## Roadmap
 
-- [x] Network monitoring
-- [x] Cryptographic baseline verification
-- [x] Gateway anomaly detection
-- [x] Local AI analysis
-- [x] Persistent event storage
-- [x] Real-time dashboard
-- [x] Heartbeat monitoring
-- [ ] Unknown device detection
-- [ ] Consistent scan snapshots
-- [ ] Network topology visualization
-- [ ] Mobile security notifications
-- [ ] MCP integration
-- [ ] Raspberry Pi deployment
-- [ ] Automated service recovery
-- [ ] Extended security testing
+- Port, socket and process monitoring
+- Improved database failure recovery and process ownership
+- Consistent trust reload policy
+- Improved AI analysis and security testing
+- Network topology and notifications
+- Raspberry Pi compatibility
 
-## Project Vision
+## 日本語
 
-To develop an affordable, privacy-conscious, AI-assisted security monitoring system for homes and small businesses.
+JUN AI Security Boxは、ARPキャッシュの監視、ゲートウェイのMACアドレス変化、未登録機器の検知、電子署名による信頼情報の検証、SQLiteによるイベント保存・復旧、ローカルAIによる分析を組み合わせた実験的な防御用セキュリティツールです。
 
-The long-term goal is to combine local artificial intelligence, trustworthy system architecture, and dedicated hardware into an accessible defensive security platform.
+macOSとPython 3.11を前提に開発しています。初回は上記の手順に従い、実際の機器情報を独立して確認したうえで登録・署名してください。監視とダッシュボードはリポジトリ直下から起動します。
 
-## Disclaimer
+公開準備時のテストは17ファイルすべて成功しました。ただし、MACアドレスだけで機器の真正性は保証できず、AI分析も攻撃の確定判断ではありません。単一監視プロセスで運用し、ダッシュボードはローカルホストに限定してください。秘密鍵やネットワーク情報は公開しないでください。
 
-Use this software only on networks that you own or are authorized to monitor.
+今後はポート・ソケット・プロセス監視、障害復旧の強化などを予定しています。
+
+## License and responsible use
+
+MIT License — see [LICENSE](LICENSE). Use only on networks you own or are authorized to monitor.
 
 Developed in Japan.
