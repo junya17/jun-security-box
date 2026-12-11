@@ -58,30 +58,67 @@ def update_event(event_id, status, analysis=None):
         ))
 
 
-if __name__ == "__main__":
-    init_events()
-    print("[DATABASE] Security events table ready")
 
 
 
-def recover_events():
+
+def claim_next_event():
+
     with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("""
-            UPDATE security_events
-            SET status = 'pending'
-            WHERE status = 'processing'
-        """)
 
-        rows = conn.execute("""
+        conn.execute("BEGIN IMMEDIATE")
+
+        row = conn.execute("""
             SELECT id, event_data
             FROM security_events
             WHERE status = 'pending'
             ORDER BY id
-            LIMIT 20
-        """).fetchall()
+            LIMIT 1
+        """).fetchone()
 
-    return [
-        (event_id, json.loads(data))
-        for event_id, data in rows
-    ]
+        if row is None:
+            return None
 
+        event_id, data = row
+
+        event = json.loads(data)
+
+        conn.execute("""
+            UPDATE security_events
+            SET status = 'processing'
+            WHERE id = ?
+        """, (event_id,))
+
+        return event_id, event
+
+
+def reset_interrupted_events():
+
+    with sqlite3.connect(DB_PATH) as conn:
+
+        cursor = conn.execute("""
+            UPDATE security_events
+            SET status = 'pending',
+                analysis = NULL
+            WHERE status = 'processing'
+        """)
+
+        return cursor.rowcount
+
+
+def count_unfinished_events():
+
+    with sqlite3.connect(DB_PATH) as conn:
+
+        row = conn.execute("""
+            SELECT COUNT(*)
+            FROM security_events
+            WHERE status IN ('pending', 'processing')
+        """).fetchone()
+
+        return row[0]
+
+
+if __name__ == "__main__":
+    init_events()
+    print("[DATABASE] Security events table ready")

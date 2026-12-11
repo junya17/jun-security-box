@@ -135,6 +135,40 @@ summary {
     }
 }
 
+
+.device-registered {
+    border-left: 4px solid #22c55e;
+    background: rgba(34, 197, 94, 0.06);
+}
+
+.device-unknown {
+    border-left: 4px solid #eab308;
+    background: rgba(234, 179, 8, 0.08);
+}
+
+.device-unverified {
+    border-left: 4px solid #94a3b8;
+}
+
+.device-status {
+    font-size: 12px;
+    font-weight: bold;
+    margin-top: 8px;
+}
+
+.status-registered {
+    color: #22c55e;
+}
+
+.status-unknown {
+    color: #eab308;
+}
+
+.status-unverified {
+    color: #94a3b8;
+}
+
+
 </style>
 </head>
 
@@ -338,6 +372,7 @@ function renderEvents(events) {
 
         details.open = opened.has(String(event.id));
 
+
         details.append(
             element("summary", "AI Analysis"),
             element(
@@ -459,6 +494,7 @@ async function loadNetworkMonitor() {
                 element("div", "Observed: " + device.timestamp, "meta")
             );
 
+            applyDeviceStatus(card, device);
             devices.append(card);
         }
 
@@ -469,7 +505,9 @@ async function loadNetworkMonitor() {
             element("p", "Monitor API Error", "failed")
         );
 
-        devices.replaceChildren();
+        devices.replaceChildren(
+            element("p", "Device status unverified", "meta")
+        );
 
         console.error(error);
     }
@@ -523,6 +561,48 @@ function renderHeartbeat(state) {
         wave.setAttribute("d", "M0 50 H600");
 
     }
+}
+
+
+function applyDeviceStatus(element, device) {
+
+    element.classList.remove(
+        "device-registered",
+        "device-unknown",
+        "device-unverified"
+    );
+
+    const status = document.createElement("div");
+
+    status.className = "device-status";
+
+    if (device.registered === true) {
+
+        element.classList.add("device-registered");
+
+        status.classList.add("status-registered");
+
+        status.textContent = "REGISTERED";
+
+    } else if (device.registered === false) {
+
+        element.classList.add("device-unknown");
+
+        status.classList.add("status-unknown");
+
+        status.textContent = "UNKNOWN DEVICE";
+
+    } else {
+
+        element.classList.add("device-unverified");
+
+        status.classList.add("status-unverified");
+
+        status.textContent = "UNVERIFIED";
+
+    }
+
+    element.appendChild(status);
 }
 
 

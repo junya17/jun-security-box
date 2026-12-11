@@ -1,32 +1,70 @@
+import unittest
 
-from detector import load_baseline, detect_anomaly
+from detector import detect_anomaly
 
-baseline = load_baseline()
 
-gateway = baseline["gateway"]
+class TestDetector(unittest.TestCase):
 
-# TEST 1: 正常な状態
-normal_devices = [
-    gateway.copy()
-]
+    def setUp(self):
 
-# TEST 2: MACアドレスの偽装を想定
-fake_devices = [
-    {
-        **gateway,
-        "mac": "02:00:00:00:00:99"
-    }
-]
+        self.baseline = {
+            "gateway": {
+                "ip": "192.168.1.1",
+                "mac": "02:00:00:00:00:01",
+                "interface": "en0"
+            }
+        }
 
-# TEST 3: ゲートウェイが未観測
-missing_devices = []
+        self.gateway = self.baseline["gateway"]
 
-print("\n[TEST 1] Normal network")
-detect_anomaly(normal_devices, baseline)
+    def test_normal_network(self):
 
-print("\n[TEST 2] Simulated ARP spoofing")
-detect_anomaly(fake_devices, baseline)
+        devices = [self.gateway.copy()]
 
-print("\n[TEST 3] Gateway not observed")
-detect_anomaly(missing_devices, baseline)
+        event = detect_anomaly(
+            devices, self.baseline
+        )
 
+        self.assertIsNone(event)
+
+    def test_gateway_mac_changed(self):
+
+        devices = [{
+            **self.gateway,
+            "mac": "02:00:00:00:00:99"
+        }]
+
+        event = detect_anomaly(
+            devices, self.baseline
+        )
+
+        self.assertEqual(event["type"], "gateway_mac_changed")
+        self.assertEqual(event["severity"], "high")
+        self.assertEqual(event["ip"], self.gateway["ip"])
+        self.assertEqual(event["expected_mac"], self.gateway["mac"])
+        self.assertEqual(event["observed_mac"], "02:00:00:00:00:99")
+
+    def test_gateway_not_observed(self):
+
+        event = detect_anomaly([], self.baseline)
+
+        self.assertEqual(event["type"], "gateway_not_observed")
+        self.assertEqual(event["severity"], "warning")
+        self.assertEqual(event["ip"], self.gateway["ip"])
+
+    def test_wrong_interface(self):
+
+        devices = [{
+            **self.gateway,
+            "interface": "en99"
+        }]
+
+        event = detect_anomaly(
+            devices, self.baseline
+        )
+
+        self.assertEqual(event["type"], "gateway_not_observed")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -6,7 +6,8 @@ from fastapi.responses import FileResponse
 from pathlib import Path
 from contextlib import closing
 from fastapi import FastAPI
-
+from verify_devices import load_trusted_devices
+from fastapi import HTTPException
 
 app = FastAPI(
     title="JUN AI Security Box"
@@ -123,8 +124,20 @@ def get_monitor():
 
 
 
+
 @app.get("/devices")
 def get_devices():
+
+    try:
+
+        known_macs = load_trusted_devices()
+
+    except Exception:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Device trust verification failed"
+        )
 
     with closing(get_connection()) as conn:
 
@@ -138,5 +151,24 @@ def get_devices():
             ORDER BY ip
         """).fetchall()
 
-    return [dict(row) for row in rows]
+    devices = []
+
+    for row in rows:
+
+        device = dict(row)
+
+        registered = (
+            device["mac"].lower() in known_macs
+        )
+
+        device["registered"] = registered
+
+        device["device_status"] = (
+            "registered" if registered
+            else "unknown"
+        )
+
+        devices.append(device)
+
+    return devices
 
