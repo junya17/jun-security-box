@@ -122,3 +122,75 @@ def count_unfinished_events():
 if __name__ == "__main__":
     init_events()
     print("[DATABASE] Security events table ready")
+
+
+def sync_active_events(events):
+    """Persist active incidents and enqueue new events atomically."""
+    from contextlib import closing
+    from multi_dedup import fingerprint
+
+    current = {
+        fingerprint(event): event
+        for event in events
+    }
+
+    new_ids = []
+
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS active_events (
+                    fingerprint TEXT PRIMARY KEY,
+                    first_seen TEXT NOT NULL,
+                    last_seen TEXT NOT NULL
+                )
+            """)
+
+            previous = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT fingerprint FROM active_events"
+                )
+            }
+
+            timestamp = now()
+
+            for key, event in current.items():
+                if key not in previous:
+                    cursor = conn.execute("""
+                        INSERT INTO security_events (
+                            timestamp,
+                            event_type,
+                            severity,
+                            event_data
+                        )
+                        VALUES (?, ?, ?, ?)
+                    """, (
+                        timestamp,
+                        event["type"],
+                        event["severity"],
+                        json.dumps(event)
+                    ))
+
+                    new_ids.append(cursor.lastrowid)
+
+                conn.execute("""
+                    INSERT INTO active_events (
+                        fingerprint,
+                        first_seen,
+                        last_seen
+                    )
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(fingerprint)
+                    DO UPDATE SET
+                        last_seen = excluded.last_seen
+                """, (key, timestamp, timestamp))
+
+            conn.executemany(
+                "DELETE FROM active_events WHERE fingerprint = ?",
+                [(key,) for key in previous - set(current)]
+            )
+
+    return new_ids
