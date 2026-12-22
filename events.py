@@ -3,7 +3,7 @@ import sqlite3
 import json
 from datetime import datetime
 
-DB_PATH = "network.db"
+from config import DB_PATH
 
 
 def now():

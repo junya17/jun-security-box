@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey
 )
 
-BASE_DIR = Path(__file__).resolve().parent
+from config import TRUST_DIR as BASE_DIR
 
 
 def load_trusted_devices():

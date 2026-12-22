@@ -13,7 +13,7 @@ app = FastAPI(
     title="JUN AI Security Box"
 )
 
-DB_PATH = Path(__file__).resolve().parent / "network.db"
+from config import DB_PATH
 
 
 def get_connection():

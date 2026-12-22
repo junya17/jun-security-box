@@ -21,7 +21,7 @@ from database import save_devices
 from detector import detect_anomaly
 
 
-BASE_DIR = Path(__file__).resolve().parent
+from config import TRUST_DIR as BASE_DIR
 
 INTERVAL = 5
 
