@@ -1,147 +1,208 @@
 # JUN AI Security Box
 
-**Local AI-assisted network security monitoring — v0.2.0 prototype**
+**v0.3.0 release candidate — local AI-assisted network security monitoring**
 
-A lightweight defensive security project combining rule-based ARP anomaly detection, cryptographic integrity verification, durable SQLite event processing, local LLM analysis and a web dashboard.
+[![CI](https://github.com/junya17/jun-security-box/actions/workflows/ci.yml/badge.svg)](https://github.com/junya17/jun-security-box/actions/workflows/ci.yml)
 
-## Features
+A defensive **research prototype** combining rule-based IPv4 ARP-neighbor anomaly detection, signed trust configuration, a durable SQLite event queue, optional local LLM analysis, and a FastAPI dashboard. Designed for **macOS and Linux**. Not a production intrusion detection system.
 
-- Gateway MAC change and missing gateway detection
-- Unknown device detection against a signed MAC registry
-- SHA-256 public key fingerprint verification and Ed25519 signatures
-- Fail-closed startup verification
-- Multi-event deduplication
-- Durable SQLite event queue with transactional claims and restart recovery
-- Local AI analysis using Ollama / Qwen 2.5 3B
-- Worker shutdown handling and failure status tracking
-- FastAPI dashboard, device observations and heartbeat monitoring
+## What changed in v0.3.0
+
+- macOS `arp -a` and Linux `ip -j -4 neigh` scanner support, including parsing, validation, and timeout/error handling.
+- Non-root Docker image with a read-only-container option and dropped capabilities.
+- Environment-based data, trust, and Ollama configuration.
+- Docker Compose dashboard and isolated **synthetic-data** demo.
+- Transactional, restart-persistent event deduplication in SQLite.
+- SIGTERM/SIGINT graceful shutdown of the monitoring loop and worker.
+- `/health` and database `/ready` endpoints.
+- CI validation with Python 3.11, Python 3.12, and Docker on Ubuntu.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[OS ARP cache] --> B[Network scanner]
-    T[Signed baseline and device registry] --> C[Security harness]
+    A[macOS ARP cache / Linux neighbor table] --> B[IPv4 network scanner]
+    T[Ed25519-signed baseline and device registry] --> C[Monitor harness]
     B --> C
-    C --> D[Rule-based detection and deduplication]
-    D --> E[(SQLite durable event queue)]
-    E --> F[AI worker]
-    F --> G[Ollama local LLM]
-    G --> F
+    C --> D[Rule-based anomaly detection]
+    D --> E[(SQLite active_events + security_events)]
+    E --> F[Background AI worker]
+    F --> G[Optional Ollama / local Qwen model]
     F --> E
-    B --> H[(Observations and heartbeat)]
-    C --> H
-    E --> I[FastAPI]
+    B --> H[(Observations + heartbeat)]
+    E --> I[FastAPI dashboard]
     H --> I
-    I --> J[Web dashboard]
+    T --> I
 ```
 
-The database tracks pending, processing, completed and failed events. Interrupted processing is reset to pending on startup. AI output is advisory: it does not authorize devices, change trust files or block traffic.
+The monitor verifies a SHA-256 public-key fingerprint and Ed25519 signatures before starting. The event worker claims pending events transactionally and resets interrupted `processing` events to `pending` at startup. Event creation and active-incident deduplication updates commit atomically. **AI recommendations are advisory**; they cannot authorize devices, rewrite trust files, or block traffic.
 
-## Requirements and installation
+## Requirements
 
-Developed and tested on macOS with Python 3.11. The scanner expects macOS-style ARP output; other platforms are not validated.
+- Python 3.11 or 3.12 and dependencies in `requirements.txt`.
+- macOS or Linux for native scanning. Linux requires the `ip` command from `iproute2`.
+- Optional Ollama service with `qwen2.5:3b` for local AI inference.
+- Optional Docker Engine / Docker Desktop with Docker Compose v2 for the dashboard and demo.
+
+Docker Desktop on macOS runs Linux inside a VM. Its neighbor table is **not a direct view of the Mac's physical LAN**.
+
+## Native installation
 
 ```bash
 git clone https://github.com/junya17/jun-security-box.git
 cd jun-security-box
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+```
+
+To enable AI analysis, install and start Ollama separately, then download the model:
+
+```bash
 ollama pull qwen2.5:3b
 ```
 
-Install Ollama separately and run its local service before using AI analysis.
+### Configure and sign trusted devices
 
-### First-time trust setup
+Only enroll devices on networks you own or are authorized to monitor. Independently verify gateway/device identity; do not enroll MAC addresses based solely on an untrusted ARP cache.
 
-Run commands from the repository root. On a trusted network, inspect your gateway and known devices using `route -n get default` and `python scanner.py`. Independently verify their identities before enrolling them. Do not blindly trust the ARP cache.
+Find the relevant interface and inspect observations with `python scanner.py` (macOS route information may be inspected with `route -n get default`; on Linux inspect `ip route`).
 
-Create `baseline.json` with the following structure (example values only):
+Create `baseline.json` and `known_devices.json` in the repository root, substituting independently verified addresses and the correct interface:
 
 ```json
 {"gateway":{"ip":"192.0.2.1","mac":"02:00:00:00:00:01","interface":"en0"}}
 ```
 
-Create `known_devices.json` with verified MAC addresses, including the gateway if appropriate:
-
 ```json
 {"devices":[{"mac":"02:00:00:00:00:01"}]}
 ```
 
-Replace example values with your independently verified local values. For a new installation only:
+For a **new** trust setup only:
 
 ```bash
 python generate_keys.py
 chmod 600 private.pem
 python -c 'import hashlib; from pathlib import Path; print(hashlib.sha256(Path("public.pem").read_bytes()).hexdigest())' > trusted_key.sha256
+chmod 600 trusted_key.sha256
 python sign_baseline.py
 python sign_devices.py
 python verify_devices.py
 ```
 
-Keep the private key secure and offline when practical. Protect the trusted fingerprint independently from the public key and signed files. Never regenerate the fingerprint merely to bypass a verification failure. Do not commit local keys, trust files, databases or network observations. Restart the monitor after authorized trust changes; the dashboard reloads the registry on each device request.
+Protect `private.pem` and the trusted fingerprint from unauthorized modification. Do not regenerate the trust fingerprint to bypass verification errors. Local trust files, secrets, databases, and real network data must **never** be committed or included in container images.
 
-### Run
+### Run the monitor and dashboard
 
 ```bash
 python harness.py
 ```
 
-In a second terminal, from the same repository root and activated environment:
+In another terminal:
 
 ```bash
-uvicorn dashboard:app --host 127.0.0.1 --port 8000
+.venv/bin/uvicorn dashboard:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000. Stop the monitor with Ctrl+C and allow the active worker to finish.
+Visit <http://127.0.0.1:8000>. Stop the monitor with Ctrl+C. Allow the current worker analysis to finish; pending items can be recovered after restart.
+
+### Runtime environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `JUN_DATA_DIR` | Application directory | SQLite database directory |
+| `JUN_TRUST_DIR` | Application directory | Signed trust file directory |
+| `JUN_OLLAMA_URL` | `http://127.0.0.1:11434/api/chat` | Local LLM endpoint |
+| `JUN_OLLAMA_MODEL` | `qwen2.5:3b` | LLM model |
+
+## Isolated Docker demo (synthetic observations only)
+
+The demo uses reserved documentation addresses (`192.0.2.0/24`) and its own generated Ed25519 signatures. **It does not scan your physical LAN.** The private signing key is generated in memory and is never saved.
+
+From a fresh checkout with Python dependencies installed:
+
+```bash
+python setup_demo.py
+docker volume create jun-security-box_demo_data
+docker compose -f compose.demo.yaml --profile demo up -d --build --wait
+```
+
+Make sure Ollama is running **on the host**, with `qwen2.5:3b` available; this demo connects to it through `host.docker.internal`, which is intended for Docker Desktop. On other Docker setups you may need to configure the host gateway or adjust `JUN_OLLAMA_URL`. Without a reachable Ollama server, event analysis will be marked failed, though rule-based detection and storage still operate.
+
+Demo dashboard: <http://127.0.0.1:8001>
+
+```bash
+curl -fsS http://127.0.0.1:8001/health
+curl -fsS http://127.0.0.1:8001/ready
+curl -fsS http://127.0.0.1:8001/stats
+docker compose -f compose.demo.yaml --profile demo logs -f demo-monitor
+```
+
+To stop only the isolated demo:
+
+```bash
+docker compose -f compose.demo.yaml --profile demo stop
+```
+
+To run again without regenerating the signing fixtures:
+
+```bash
+docker compose -f compose.demo.yaml --profile demo up -d --wait
+```
+
+The demo stores data in the **external** volume `jun-security-box_demo_data`. This deliberately avoids affecting the main dashboard's volume. Do not use `docker compose down -v` or delete existing volumes unless you intend to destroy stored events. Re-running `setup_demo.py` refuses to overwrite existing trust fixtures.
+
+The separate `compose.yaml` starts a localhost-bound dashboard over its own `security_data` volume; it does **not** provision a live monitor, real trust configuration, or Ollama.
 
 ## API
 
-| Endpoint | Description |
+| Endpoint | Purpose |
 |---|---|
-| / | Dashboard |
-| /events | Recent security events |
-| /stats | Event processing statistics |
-| /monitor | Heartbeat and monitor status |
-| /devices | Latest observations and registry status |
-| /docs | Interactive API documentation |
+| `/` | Dashboard |
+| `/events` | Recent security events |
+| `/stats` | Queue processing statistics |
+| `/monitor` | Last observed heartbeat (not proof of current monitoring) |
+| `/devices` | Latest observed devices and signed registry status |
+| `/health` | HTTP application health |
+| `/ready` | Required SQLite tables accessible (does **not** check Ollama or trust files) |
+| `/docs` | Interactive API documentation |
 
 ## Validation
 
-Release preparation: 17 of 17 test scripts passed in a temporary directory containing the Python sources, using the developer's installed dependencies and local Ollama service. Tests cover signature tampering, event claims, concurrent claims, simulated interruption recovery, worker failures, deduplication and shutdown control flow.
+- All **19 test scripts** passed in an isolated temporary source copy on the developer's system.
+- GitHub Actions CI passed for **Python 3.11**, **Python 3.12** and the **Docker** job (run [51006853147](https://github.com/junya17/jun-security-box/actions/runs/51006853147)).
+- Docker job builds the image, verifies non-root UID 10001, and runs 16 scanner unit tests with a read-only filesystem and dropped capabilities.
+- Local manual checks used synthetic data to validate signed startup, fail-closed rejection of a tampered baseline, AI analysis through host Ollama, graceful SIGTERM shutdown and restart-persistent event deduplication.
 
-Run individual scripts such as `python test_baseline_integrity.py`, `python test_concurrent_claim.py` and `python test_shutdown.py`. For the full suite, run each test_*.py script separately in a disposable copy of the Python sources, with Ollama running. Do not use a production database for tests. These results are not an independent audit or a clean-machine compatibility certification.
+These checks are not a security audit, real-LAN field test, or production certification. A clean-machine end-to-end demo has not yet been independently validated.
 
 ## Security boundaries and limitations
 
-- ARP observations are incomplete; MAC addresses can be spoofed and do not authenticate devices. Alerts are not proof of attacks.
-- Use one monitor process per database. Concurrent process startup can reset another worker's processing events.
-- Recovery is at-least-once, not exactly-once. Database write failures can leave events processing until restart; partial batch failures may cause duplicates.
-- Failed AI analyses are not automatically retried. LLM output can be inaccurate or influenced by untrusted data.
-- Shutdown tests simulate control flow; actual power loss, SIGTERM and repeated interruption are not fully validated.
-- The trust anchor is software-based; signatures do not protect against an attacker who can replace the anchor and keys.
-- The dashboard has no authentication. Keep it on localhost; do not expose it to untrusted networks.
-- This prototype has not undergone a comprehensive security audit. It is not a production IDS or a replacement for established security controls.
+- ARP/neighbor tables are incomplete, potentially stale, and spoofable. MAC detection does **not** authenticate devices; alerts are not proof of attack.
+- A single monitor should own each SQLite database. Concurrent monitors can interfere with event recovery.
+- Queue processing is **at-least-once**, not exactly-once. An interrupted AI call may be repeated. Failed AI analysis is not automatically retried.
+- Continuous anomalies are deduplicated across restarts. Disappearing entries are currently treated as resolved; transient observation gaps can produce new events.
+- Signed configuration is protected only relative to the software trust anchor. A host-level attacker who replaces both key material and fingerprint can defeat it.
+- LLM text is advisory, untrusted, and may contain errors or prompt-injection effects.
+- The FastAPI dashboard has **no authentication**. Bind it to localhost; do not expose it publicly.
+- The demo's trust fixture and database are **synthetic**, and Docker Desktop scans are confined to the Linux VM's network namespace.
+- Linux deployment on real networks, resilience under actual power loss, long-running observation growth, and third-party security review remain unvalidated.
+- Do not deploy as a production IDS or a replacement for established security controls.
 
 ## Roadmap
 
-- Port, socket and process monitoring
-- Improved database failure recovery and process ownership
-- Consistent trust reload policy
-- Improved AI analysis and security testing
-- Network topology and notifications
-- Raspberry Pi compatibility
+- Better handling of transient neighbor-cache gaps and explicit incident resolution.
+- Worker/process ownership, crash recovery, database retention, and observability.
+- Structured, evidence-grounded AI security analysis.
+- Optional socket/process monitoring, notifications, and Raspberry Pi validation.
 
 ## 日本語
 
-JUN AI Security Boxは、ARPキャッシュの監視、ゲートウェイのMACアドレス変化、未登録機器の検知、電子署名による信頼情報の検証、SQLiteによるイベント保存・復旧、ローカルAIによる分析を組み合わせた実験的な防御用セキュリティツールです。
+JUN AI Security Box v0.3.0 は、**macOS / Linux対応の防御用ネットワーク監視プロトタイプ**です。ARP／近隣テーブルからゲートウェイMACアドレスの変化や未登録機器を検出し、Ed25519署名で検証した設定を使用します。イベントはSQLiteに保存し、再起動しても継続中の異常を重複登録しない仕組みを備えています。AI分析はローカルのOllamaを利用します。
 
-macOSとPython 3.11を前提に開発しています。初回は上記の手順に従い、実際の機器情報を独立して確認したうえで登録・署名してください。監視とダッシュボードはリポジトリ直下から起動します。
+`python setup_demo.py` で署名付きの架空ネットワーク設定を生成し、`docker volume create jun-security-box_demo_data` の後に `docker compose -f compose.demo.yaml --profile demo up -d --build --wait` で、実LANを監視しない安全なデモを試せます。デモ画面は **http://127.0.0.1:8001** です。ホスト側のOllama起動がAI分析には必要です。
 
-公開準備時のテストは17ファイルすべて成功しました。ただし、MACアドレスだけで機器の真正性は保証できず、AI分析も攻撃の確定判断ではありません。単一監視プロセスで運用し、ダッシュボードはローカルホストに限定してください。秘密鍵やネットワーク情報は公開しないでください。
-
-今後はポート・ソケット・プロセス監視、障害復旧の強化などを予定しています。
+Python 3.11・3.12とDockerのCIが成功しました。ただし実LANでの本番運用・第三者監査は未実施です。MACアドレスは偽装可能であり、異常検知やAI出力は攻撃の証明ではありません。ダッシュボードを外部公開せず、監視は許可されたネットワークのみに限定してください。
 
 ## License and responsible use
 
