@@ -6,6 +6,22 @@
 
 A defensive **research prototype** combining rule-based IPv4 ARP-neighbor anomaly detection, signed trust configuration, a durable SQLite event queue, optional local LLM analysis, and a FastAPI dashboard. Designed for **macOS and Linux**. Not a production intrusion detection system.
 
+## Try the isolated demo first
+
+If you want to explore the dashboard and event pipeline without enrolling real devices, start with the [synthetic-data Docker demo](#isolated-docker-demo-synthetic-observations-only). It uses reserved example addresses and does not scan your physical LAN.
+
+| Component | What it demonstrates |
+| --- | --- |
+| ARP-neighbor observations | Rule-based identification of unexpected changes |
+| Ed25519 verification | Signed trust configuration |
+| SQLite | Durable event queue and restart-persistent deduplication |
+| Ollama (optional) | Local, advisory AI analysis |
+| FastAPI | Local observation and event dashboard |
+
+This is an experimental defensive tool. Alerts are not proof of an attack, and the dashboard must not be exposed publicly. Read the [security boundaries](#security-boundaries-and-limitations) before use.
+
+[Demo setup](#isolated-docker-demo-synthetic-observations-only) · [Native installation](#native-installation) · [Validation](#validation)
+
 ## What changed in v0.3.0
 
 - macOS `arp -a` and Linux `ip -j -4 neigh` scanner support, including parsing, validation, and timeout/error handling.
@@ -209,3 +225,9 @@ Python 3.11・3.12とDockerのCIが成功しました。ただし実LANでの本
 MIT License — see [LICENSE](LICENSE). Use only on networks you own or are authorized to monitor.
 
 Developed in Japan.
+
+## Feedback and related projects
+
+Bug reports, reproducible experiments and technical feedback are welcome via [GitHub Issues](https://github.com/junya17/jun-security-box/issues). Please avoid including private images, credentials, network identifiers or other sensitive data in public reports.
+
+Explore more technical projects on [Junya Taniguchi's GitHub profile](https://github.com/junya17).
