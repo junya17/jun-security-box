@@ -1,7 +1,8 @@
 import hashlib
 import hmac
 import json
-import time
+import signal
+import threading
 
 from verify_devices import load_trusted_devices
 from device_detector import detect_unknown_devices
@@ -24,6 +25,12 @@ from detector import detect_anomaly
 from config import TRUST_DIR as BASE_DIR
 
 INTERVAL = 5
+
+_shutdown = threading.Event()
+
+
+def request_shutdown(signum, frame):
+    _shutdown.set()
 
 
 def load_trusted_baseline():
@@ -144,6 +151,10 @@ def scan_once(baseline, known_macs, dedup):
 
 
 def main():
+    _shutdown.clear()
+    signal.signal(signal.SIGTERM, request_shutdown)
+    signal.signal(signal.SIGINT, request_shutdown)
+
 
     print("[HARNESS] Security checks started")
 
@@ -175,9 +186,9 @@ def main():
     print(f"[MONITOR] Interval: {INTERVAL}s")
 
     try:
-        while True:
+        while not _shutdown.is_set():
             scan_once(baseline, known_macs, dedup)
-            time.sleep(INTERVAL)
+            _shutdown.wait(INTERVAL)
 
     finally:
         print("[HARNESS] Stopping worker...")
