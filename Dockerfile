@@ -26,7 +26,7 @@ COPY config.py scanner.py database.py \
      events.py heartbeat.py integrity.py \
      analyst.py worker.py harness.py \
      verify_devices.py verify_baseline.py \
-     dashboard.py test_scanner.py ./
+     dashboard.py test_scanner.py demo_monitor.py ./
 
 COPY static/ ./static/
 
