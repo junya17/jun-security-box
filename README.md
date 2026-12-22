@@ -111,7 +111,15 @@ Open http://127.0.0.1:8000. Stop the monitor with Ctrl+C and allow the active wo
 
 Release preparation: 17 of 17 test scripts passed in a temporary directory containing the Python sources, using the developer's installed dependencies and local Ollama service. Tests cover signature tampering, event claims, concurrent claims, simulated interruption recovery, worker failures, deduplication and shutdown control flow.
 
-Run individual scripts such as `python test_baseline_integrity.py`, `python test_concurrent_claim.py` and `python test_shutdown.py`. For the full suite, run each test_*.py script separately in a disposable copy of the Python sources, with Ollama running. Do not use a production database for tests. These results are not an independent audit or a clean-machine compatibility certification.
+Run the full automated suite after installing requirements:
+
+```bash
+python scripts/run_tests.py
+```
+
+Each test script runs in a separate temporary copy of Python sources and static assets, without local keys, trust files or databases. Ollama is not required: the worker test mocks its HTTP response while exercising the request and queue processing. To verify the actual local Ollama integration separately, run `python test_worker.py --live-ollama` with the model loaded.
+
+GitHub Actions runs the suite on Linux and macOS with Python 3.11, checks resolved application dependencies with pip-audit, and scans production Python code with Bandit. Known dependency vulnerabilities or high-severity Bandit findings fail their respective checks; lower-severity findings are shown for review. These checks do not certify live ARP scanning, actual LLM behavior, or production security. Branch protection must be enabled separately if checks should be required before merging.
 
 ## Security boundaries and limitations
 

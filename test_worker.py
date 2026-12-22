@@ -1,3 +1,7 @@
+import argparse
+from contextlib import nullcontext
+import io
+import json
 import tempfile
 import sqlite3
 from pathlib import Path
@@ -13,13 +17,20 @@ from worker import (
 )
 
 
-def main():
+def main(live_ollama=False):
+
+    response = io.BytesIO(json.dumps({
+        "message": {"content": "Mock AI analysis"}
+    }).encode())
+    transport = nullcontext() if live_ollama else patch(
+        "analyst.urllib.request.urlopen", return_value=response
+    )
 
     with tempfile.TemporaryDirectory() as tmp:
 
         db = str(Path(tmp) / "test.db")
 
-        with patch.object(events, "DB_PATH", db):
+        with patch.object(events, "DB_PATH", db), transport as mock_http:
 
             start_worker()
 
@@ -48,6 +59,13 @@ def main():
                 assert len(rows) == 1
                 assert rows[0][0] == "completed", rows
                 assert rows[0][1]
+                if not live_ollama:
+                    assert rows[0][1] == "Mock AI analysis"
+                    mock_http.assert_called_once()
+                    request = mock_http.call_args.args[0]
+                    payload = json.loads(request.data)
+                    assert payload["model"] == "qwen2.5:3b"
+                    assert json.loads(payload["messages"][1]["content"]) == event
 
                 print("[PASS] Event saved")
                 print("[PASS] AI analysis completed")
@@ -62,4 +80,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--live-ollama", action="store_true",
+                        help="Run against a local Ollama service instead of a mock")
+    main(live_ollama=parser.parse_args().live_ollama)
