@@ -19,7 +19,11 @@ def main():
 
         db = str(Path(tmp) / "test.db")
 
-        with patch.object(events, "DB_PATH", db):
+        with patch.object(events, "DB_PATH", db), \
+             patch(
+                 "worker.analyze_event",
+                 return_value="Mock AI analysis"
+             ) as mock_ai:
 
             start_worker()
 
@@ -47,7 +51,8 @@ def main():
 
                 assert len(rows) == 1
                 assert rows[0][0] == "completed", rows
-                assert rows[0][1]
+                assert rows[0][1] == "Mock AI analysis"
+                mock_ai.assert_called_once_with(event)
 
                 print("[PASS] Event saved")
                 print("[PASS] AI analysis completed")
