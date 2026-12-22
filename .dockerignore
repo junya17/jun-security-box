@@ -1,0 +1,40 @@
+# Git
+.git
+.github
+
+# Python
+.venv/
+venv/
+**/__pycache__/
+**/*.pyc
+
+# Cryptographic material
+**/*.pem
+**/*.key
+**/*.sig
+**/*.sha256
+
+# Network information
+**/baseline.json
+**/known_devices.json
+
+# Database
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/*.db3
+
+# Secrets
+**/.env
+**/.env.*
+
+# Backups and logs
+**/*.bak
+**/*.bak.*
+**/*.log
+**/*.tar.gz
+
+# macOS
+**/.DS_Store
+
+.docker-demo/

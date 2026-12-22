@@ -6,7 +6,7 @@ from datetime import datetime
 from contextlib import closing
 
 
-DB_PATH = Path(__file__).resolve().parent / "network.db"
+from config import DB_PATH
 
 
 def update_heartbeat(device_count, gateway_status):

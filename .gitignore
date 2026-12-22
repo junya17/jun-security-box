@@ -33,3 +33,6 @@ known_devices.json
 # Logs
 *.log
 trusted_key.sha256
+
+# Docker demo trust fixtures
+.docker-demo/

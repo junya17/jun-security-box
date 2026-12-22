@@ -1,11 +1,12 @@
 
 import sqlite3
+from config import DB_PATH
 from datetime import datetime
 from scanner import scan_network
 
 
 def save_devices(devices):
-    conn = sqlite3.connect("network.db")
+    conn = sqlite3.connect(DB_PATH)
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS observations (

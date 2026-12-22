@@ -1,13 +1,14 @@
 import hashlib
 import hmac
 import json
-import time
+import signal
+import threading
 
 from verify_devices import load_trusted_devices
 from device_detector import detect_unknown_devices
-from multi_dedup import MultiEventDeduplicator
+from events import sync_active_events
 from heartbeat import update_heartbeat
-from worker import start_worker, stop_worker, submit_event
+from worker import start_worker, stop_worker
 from pathlib import Path
 from datetime import datetime
 
@@ -21,9 +22,15 @@ from database import save_devices
 from detector import detect_anomaly
 
 
-BASE_DIR = Path(__file__).resolve().parent
+from config import TRUST_DIR as BASE_DIR
 
 INTERVAL = 5
+
+_shutdown = threading.Event()
+
+
+def request_shutdown(signum, frame):
+    _shutdown.set()
 
 
 def load_trusted_baseline():
@@ -63,7 +70,7 @@ def load_trusted_baseline():
 
 
 
-def scan_once(baseline, known_macs, dedup):
+def scan_once(baseline, known_macs):
 
     now = datetime.now().strftime("%H:%M:%S")
 
@@ -116,34 +123,24 @@ def scan_once(baseline, known_macs, dedup):
         gateway_status
     )
 
-    # Event deduplication
+    # Persistent event deduplication
+    new_ids = sync_active_events(events)
 
-    previous_active = dedup.active.copy()
-
-    new_events = dedup.process(events)
-
-    try:
-
-        for event in new_events:
-
-            print("[NEW EVENT]", event["type"])
-
-            submit_event(event)
-
-    except Exception:
-
-        dedup.active = previous_active
-
-        raise
+    for event_id in new_ids:
+        print(f"[DATABASE] Event #{event_id} pending")
 
     print(
         "[EVENTS] Active:", len(events),
-        "| New:", len(new_events)
+        "| New:", len(new_ids)
     )
 
 
 
 def main():
+    _shutdown.clear()
+    signal.signal(signal.SIGTERM, request_shutdown)
+    signal.signal(signal.SIGINT, request_shutdown)
+
 
     print("[HARNESS] Security checks started")
 
@@ -167,7 +164,6 @@ def main():
 
     print("[HARNESS] Startup authorized")
 
-    dedup = MultiEventDeduplicator()
 
     start_worker()
 
@@ -175,9 +171,9 @@ def main():
     print(f"[MONITOR] Interval: {INTERVAL}s")
 
     try:
-        while True:
-            scan_once(baseline, known_macs, dedup)
-            time.sleep(INTERVAL)
+        while not _shutdown.is_set():
+            scan_once(baseline, known_macs)
+            _shutdown.wait(INTERVAL)
 
     finally:
         print("[HARNESS] Stopping worker...")

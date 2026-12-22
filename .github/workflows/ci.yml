@@ -1,0 +1,79 @@
+name: Security Box CI
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run isolated regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TEST_DIR=$(mktemp -d)
+          trap 'rm -rf "$TEST_DIR"' EXIT
+
+          cp ./*.py "$TEST_DIR/"
+          cd "$TEST_DIR"
+
+          unset JUN_DATA_DIR JUN_TRUST_DIR
+          unset JUN_OLLAMA_URL JUN_OLLAMA_MODEL
+
+          for test in test_*.py; do
+            echo "=== $test ==="
+            python "$test"
+          done
+
+  docker:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t jun-security-box:ci .
+
+      - name: Verify non-root execution
+        run: |
+          docker run --rm \
+            --network none \
+            --read-only \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            jun-security-box:ci \
+            python -c "import os; assert os.getuid() == 10001"
+
+      - name: Run scanner tests in Docker
+        run: |
+          docker run --rm \
+            --network none \
+            --read-only \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            jun-security-box:ci \
+            python -m unittest test_scanner -v

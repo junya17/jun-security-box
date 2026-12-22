@@ -2,8 +2,8 @@
 import json
 import urllib.request
 
-MODEL = "qwen2.5:3b"
-URL = "http://127.0.0.1:11434/api/chat"
+from config import OLLAMA_MODEL as MODEL
+from config import OLLAMA_URL as URL
 
 
 def analyze_event(event):

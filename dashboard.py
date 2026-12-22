@@ -13,7 +13,7 @@ app = FastAPI(
     title="JUN AI Security Box"
 )
 
-DB_PATH = Path(__file__).resolve().parent / "network.db"
+from config import DB_PATH
 
 
 def get_connection():
@@ -172,3 +172,30 @@ def get_devices():
 
     return devices
 
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready():
+    try:
+        with closing(get_connection()) as conn:
+            for table in (
+                "security_events",
+                "observations",
+                "monitor_status",
+            ):
+                conn.execute(
+                    f"SELECT 1 FROM {table} LIMIT 1"
+                ).fetchone()
+
+    except sqlite3.Error:
+        raise HTTPException(
+            status_code=503,
+            detail="Database not ready"
+        )
+
+    return {"status": "ready"}

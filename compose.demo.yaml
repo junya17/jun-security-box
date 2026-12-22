@@ -1,0 +1,59 @@
+name: jun-security-box-demo
+
+services:
+  demo-monitor:
+    profiles: ["demo"]
+    build: .
+    image: jun-security-box:dev
+    command: ["python", "demo_monitor.py"]
+    environment:
+      JUN_OLLAMA_URL: http://host.docker.internal:11434/api/chat
+      JUN_OLLAMA_MODEL: qwen2.5:3b
+    volumes:
+      - demo_data:/data
+      - ./.docker-demo/trust:/trust:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 150s
+
+  demo-dashboard:
+    profiles: ["demo"]
+    image: jun-security-box:dev
+    command:
+      - uvicorn
+      - dashboard:app
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - demo_data:/data:ro
+      - ./.docker-demo/trust:/trust:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      demo-monitor:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"
+      interval: 5s
+      timeout: 4s
+      retries: 10
+      start_period: 15s
+
+volumes:
+  demo_data:
+    external: true
+    name: jun-security-box_demo_data
